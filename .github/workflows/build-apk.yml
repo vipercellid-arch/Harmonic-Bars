@@ -1,0 +1,67 @@
+name: Build Harmonic-Bars APKs
+
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Kotlin lexical audit
+        run: |
+          python3 - << 'PYEOF'
+          from pathlib import Path
+          errors = []
+          for path in sorted(Path(".").rglob("*.kt")):
+              text = path.read_text(encoding="utf-8")
+              for a, b in [("{", "}"), ("(", ")"), ("[", "]")]:
+                  if text.count(a) != text.count(b):
+                      errors.append(f"{path}: unbalanced {a}{b}")
+          if errors:
+              print("\n".join(errors))
+              raise SystemExit(1)
+          print("Kotlin lexical check passed.")
+          PYEOF
+
+      - name: Build Android Phone & TV APKs
+        run: gradle :android-phone:assembleDebug :android-tv:assembleDebug --no-daemon --stacktrace
+
+      - name: Rename APK outputs
+        run: |
+          mkdir -p release-apks
+          cp android-phone/build/outputs/apk/debug/android-phone-debug.apk release-apks/Harmonic-Bars-Phone-v0.3.0-debug.apk
+          cp android-tv/build/outputs/apk/debug/android-tv-debug.apk release-apks/Harmonic-Bars-TV-v0.3.0-debug.apk
+          ls -lh release-apks/
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Harmonic-Bars-APKs
+          path: release-apks/*.apk
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-apks/*.apk
+          generate_release_notes: true
