@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Harmonic Bars</string>
+    <string name="settings">Setelan</string>
+    <string name="appearance">Tampilan</string>
+    <string name="language">Bahasa</string>
+    <string name="downloads">Unduhan</string>
+    <string name="local_music">Musik lokal</string>
+    <string name="now_playing">Sedang diputar</string>
+    <string name="play">Putar</string>
+    <string name="pause">Jeda</string>
+    <string name="shuffle">Acak</string>
+    <string name="search_hint">Cari artis, lagu, lirik...</string>
+    <string name="sign_in">Masuk akun</string>
+    <string name="sign_out">Keluar akun</string>
+    <string name="switch_account">Ganti akun</string>
+    <string name="add_account">Tambah akun</string>
+    <string name="manage_accounts">Kelola akun</string>
+    <string name="listen_together">Dengar bersama</string>
+    <string name="audio_quality">Kualitas audio</string>
+    <string name="performance">Performa</string>
+    <string name="storage">Penyimpanan</string>
+    <string name="network">Jaringan</string>
+    <string name="miscellaneous">Lainnya</string>
+</resources>
