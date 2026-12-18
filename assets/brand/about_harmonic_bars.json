@@ -1,0 +1,10 @@
+{
+  "app_name": "Harmonic Bars",
+  "version": "V1.0.10",
+  "repository": "https://github.com/vipercellid-arch/Harmonic-Bars",
+  "releases_api": "https://api.github.com/repos/vipercellid-arch/Harmonic-Bars/releases/latest",
+  "telegram": "https://t.me/xelvny",
+  "instagram": "https://www.instagram.com/t3ves_?cnvx=MXJuZHQybmxjMTV4NA==",
+  "donation_merchant": "xelvyn dev, Software (Ambon)",
+  "qris_image": "assets/brand/qris-donation.png"
+}
