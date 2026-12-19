@@ -1,0 +1,199 @@
+name: V1.2.1
+
+on:
+  push:
+    tags: [ "V*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build APKs (Android, TV & Wear OS)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+          cache: "gradle"
+
+      - name: Restore Persistent Signing Keystore (Opsi 1 - GitHub Actions Cache)
+        uses: actions/cache@v4
+        with:
+          path: harmonic-bars-release.jks
+          key: hb-keystore-v1
+
+      - name: Generate scannable QRIS Donation PNG
+        run: |
+          if [ -f "assets/brand/qris_payload.txt" ]; then
+            pip install --quiet "qrcode[pil]" || true
+            python3 - << 'PY' || true
+          from pathlib import Path
+          import qrcode
+          payload = Path("assets/brand/qris_payload.txt").read_text(encoding="utf-8").strip()
+          qr = qrcode.QRCode(version=None, box_size=10, border=3)
+          qr.add_data(payload)
+          qr.make(fit=True)
+          img = qr.make_image(fill_color="#151413", back_color="#FFFFFF")
+          out = Path("assets/brand/qris-donation.png")
+          img.save(out)
+          res_dst = Path("app/src/main/res/drawable/qris_donation.png")
+          if res_dst.parent.is_dir():
+              img.save(res_dst)
+          print("Generated scannable QRIS:", out, "and", res_dst)
+          PY
+          fi
+
+      - name: Setup local.properties & Persistent Release Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+          LISTEN_TOGETHER_SERVER: ${{ secrets.LISTEN_TOGETHER_SERVER }}
+          ADDON_AUTH_SERVER: ${{ secrets.ADDON_AUTH_SERVER }}
+        run: |
+          {
+            echo "LASTFM_API_KEY=${LASTFM_API_KEY}"
+            echo "LASTFM_SECRET=${LASTFM_SECRET}"
+            echo "LISTEN_TOGETHER_SERVER=${LISTEN_TOGETHER_SERVER}"
+            echo "ADDON_AUTH_SERVER=${ADDON_AUTH_SERVER}"
+          } > local.properties
+
+          if [ -n "${LISTEN_TOGETHER_SERVER}" ]; then
+            echo "LISTEN_TOGETHER_SERVER is SET (Dengar Bersama enabled by default)."
+          else
+            echo "::warning::LISTEN_TOGETHER_SERVER secret is empty — user must set custom server inside the app."
+          fi
+
+          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${KEYSTORE_PASSWORD}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASSWORD}" ]; then
+            echo "Using repository signing keystore from GitHub Secrets."
+            echo "${KEYSTORE_BASE64}" | base64 -d > harmonic-bars-release.jks
+            STORE_PASS="${KEYSTORE_PASSWORD}"
+            ALIAS="${KEY_ALIAS}"
+            KEY_PASS="${KEY_PASSWORD}"
+          elif [ -f "harmonic-bars-release.jks" ]; then
+            echo "Reusing persistent cached keystore (hb-keystore-v1) — in-place APK updates preserved!"
+            STORE_PASS="harmonicbars2026"
+            ALIAS="harmonicbars"
+            KEY_PASS="harmonicbars2026"
+          else
+            echo "Creating persistent keystore ONCE (saved automatically in cache hb-keystore-v1)."
+            STORE_PASS="harmonicbars2026"
+            ALIAS="harmonicbars"
+            KEY_PASS="harmonicbars2026"
+            keytool -genkeypair -v -keystore harmonic-bars-release.jks -alias "${ALIAS}" -keyalg RSA -keysize 2048 -validity 10000 -storepass "${STORE_PASS}" -keypass "${KEY_PASS}" -dname "CN=Harmonic Bars, OU=Mobile, O=Harmonic Bars, L=Ambon, S=Maluku, C=ID"
+          fi
+
+          echo "================================================================"
+          echo "GOOGLE CLOUD OAUTH SHA-1 FINGERPRINT (for id.harmonicbars.app):"
+          keytool -list -v -keystore harmonic-bars-release.jks -alias "${ALIAS}" -storepass "${STORE_PASS}" | grep -E "SHA1:|SHA256:" || true
+          echo "================================================================"
+
+          cp -f harmonic-bars-release.jks bitchord-release.jks
+          {
+            echo "storeFile=bitchord-release.jks"
+            echo "storePassword=${STORE_PASS}"
+            echo "keyAlias=${ALIAS}"
+            echo "keyPassword=${KEY_PASS}"
+          } > keystore.properties
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Signed APKs (Android, TV & Wear OS)
+        run: |
+          ./gradlew --no-daemon --stacktrace :app:assembleProdRelease :wearos:assembleProdRelease
+          ./gradlew --no-daemon :tv:assembleProdRelease || ./gradlew --no-daemon :tv:assembleRelease || ./gradlew --no-daemon :tv:assembleDebug
+
+      - name: Select exactly 3 clean universal APKs (Android, TV, Wear OS)
+        run: |
+          mkdir -p dist-apks
+          ANDROID_APK="$(find app/build/outputs/apk -name "*universal*release*.apk" | head -n 1 || true)"
+          [ -z "$ANDROID_APK" ] && ANDROID_APK="$(find app/build/outputs/apk -name "*.apk" -not -path "*androidTest*" | head -n 1)"
+          cp -f "$ANDROID_APK" dist-apks/HarmonicBars-Android.apk
+
+          TV_APK="$(find tv/build/outputs/apk -name "*universal*.apk" | head -n 1 || true)"
+          [ -z "$TV_APK" ] && TV_APK="$(find tv/build/outputs/apk -name "*.apk" -not -path "*androidTest*" | head -n 1)"
+          cp -f "$TV_APK" dist-apks/HarmonicBars-TV.apk
+
+          WEAR_APK="$(find wearos/build/outputs/apk -name "*.apk" -not -path "*androidTest*" | head -n 1)"
+          cp -f "$WEAR_APK" dist-apks/HarmonicBars-WearOS.apk
+
+          ls -lh dist-apks/
+
+      - name: Upload Android Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Harmonic-Bars-Android-APKs
+          path: dist-apks/*.apk
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PyInstaller & WebView
+        shell: cmd
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pywebview pillow
+
+      - name: Build HarmonicBars-Windows.exe
+        shell: cmd
+        run: |
+          pyinstaller --onefile --windowed --clean --noconfirm --collect-all webview --name HarmonicBars-Windows --icon assets/brand/harmonic-bars.ico windows/harmonic_bars_desktop.py
+          dir dist
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Harmonic-Bars-Windows
+          path: dist/HarmonicBars-Windows.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish 4-File Release (V1.2.1)
+    needs: [build-android, build-windows]
+    if: startsWith(github.ref, 'refs/tags/V')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: Harmonic-Bars-Android-APKs
+          path: release-assets
+
+      - name: Download Windows EXE
+        uses: actions/download-artifact@v4
+        with:
+          name: Harmonic-Bars-Windows
+          path: release-assets
+
+      - name: List Final 4 Release Assets
+        run: ls -lh release-assets/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-assets/HarmonicBars-Android.apk
+            release-assets/HarmonicBars-TV.apk
+            release-assets/HarmonicBars-WearOS.apk
+            release-assets/HarmonicBars-Windows.exe
+          generate_release_notes: true
